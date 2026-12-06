@@ -30,6 +30,7 @@ import ssl
 import struct
 import threading
 import time
+import urllib.error
 import urllib.request
 import zlib
 from pathlib import Path
@@ -230,6 +231,7 @@ class MobileRelay:
         self.last_ok: float | None = None
         self.last_error = ""
         self.busy = False
+        self.paused_until = 0.0        # relay said 429: wait as long as it asks
 
     @property
     def cfg(self) -> dict:
@@ -261,6 +263,8 @@ class MobileRelay:
         if not self.active or self.busy:
             return
         now = now or time.time()
+        if now < self.paused_until:
+            return
         self._count()
         limit = int(self.cfg["daily_limit"])
         with self.lock:
@@ -282,6 +286,13 @@ class MobileRelay:
                 return
             self._send_async(msg)
 
+    def _requeue(self, msg: dict) -> None:
+        """Undelivered alerts go back in the queue (snapshots aren't worth retrying: a newer one follows)."""
+        if msg.get("t") == "alert":
+            with self.lock:
+                self.queue[:0] = msg.get("items", [])
+                del self.queue[:-20]
+
     def _send_async(self, msg: dict) -> None:
         self.busy = True
         self.sent_today += 1
@@ -300,7 +311,21 @@ class MobileRelay:
             with urllib.request.urlopen(req, timeout=20) as r:
                 r.read(2048)
             self.last_ok, self.last_error = time.time(), ""
+        except urllib.error.HTTPError as ex:
+            self._requeue(msg)
+            if ex.code == 429:
+                try:
+                    wait = float(ex.headers.get("Retry-After", "600"))
+                except ValueError:
+                    wait = 600.0
+                wait = min(max(wait, 60.0), 86400.0)
+                self.paused_until = time.time() + wait
+                self.last_error = f"relay is rate-limiting this connection; trying again in {round(wait / 60)} min"
+            else:
+                self.last_error = f"relay answered HTTP {ex.code}"
+            log.warning("relay publish failed: %s", self.last_error)
         except Exception as ex:
+            self._requeue(msg)
             self.last_error = str(ex)[:200]
             log.warning("relay publish failed: %s", ex)
         finally:
@@ -310,7 +335,8 @@ class MobileRelay:
         m = self.cfg
         return {"enabled": self.active, "relay": m["relay"], "sent_today": self.sent_today,
                 "daily_limit": m["daily_limit"], "snapshot_interval": m["snapshot_interval"],
-                "last_ok": self.last_ok, "last_error": self.last_error}
+                "last_ok": self.last_ok, "last_error": self.last_error,
+                "paused_until": self.paused_until, "queued_alerts": len(self.queue)}
 
 
 def new_pairing(cfg: dict, cert: Path | None, local_url: str) -> tuple[dict, str]:

@@ -63,3 +63,14 @@ save location and package cache, and the daemon runs `lbu commit` whenever you
 save settings (and hourly for learned state). The USB image is FAT32, so this
 works on UEFI and BIOS machines. A plain ISO written to USB boots, but cannot
 save settings (ISO9660 is read-only), which is why the build produces a `-usb.img`.
+
+## Phone relay (`bulwark/mobile.py`, `android/`)
+
+`MobileRelay` listens to the audit log (`Audit.listeners`) and turns notable events into alerts
+(batched, at most one relay message a minute). Each `tick()` also publishes a dashboard snapshot
+every `snapshot_interval`. Messages are zlib-compressed JSON, sealed with ChaCha20-Poly1305
+(a pure-Python RFC 8439 implementation, so there are no new dependencies). The AAD is
+`bulwark-v1|<topic>` and each message is trimmed to fit ntfy's 4 KB limit. The relay is publish-only and
+outbound. `GET /api/mobile/snapshot` is the read-only live view for the app on the LAN; its bearer
+token is stored as a hash. Pairing (`mobile_pair`) rotates topic, key and token together. See
+[PHONE.md](PHONE.md).

@@ -148,3 +148,28 @@ def test_unpair(daemon):
     pair(daemon)
     daemon.api("mobile_unpair")
     assert not daemon.mobile.active and daemon.cfg["mobile"]["key"] == ""
+
+
+def test_rate_limited_relay_backs_off_and_keeps_alerts(daemon, monkeypatch):
+    import email.message
+    import urllib.request as ur
+    pair(daemon)
+    r = daemon.mobile
+    daemon.dry_run = False
+    calls = []
+
+    def fake_urlopen(req, timeout=0):
+        calls.append(req.full_url)
+        h = email.message.Message()
+        h["Retry-After"] = "1800"
+        raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", h, None)
+    monkeypatch.setattr(ur, "urlopen", fake_urlopen)
+    r._send_async = lambda msg: (setattr(r, "busy", True), r._send(msg))     # synchronous for the test
+    r.next_snapshot = float("inf")
+    daemon.engine.manual_block("45.33.32.156", 60)
+    r.tick(1000)
+    assert len(calls) == 1 and "rate-limiting" in r.last_error
+    assert len(r.queue) == 1                       # the alert wasn't lost
+    assert r.paused_until > __import__("time").time() + 1700
+    r.tick(1100)
+    assert len(calls) == 1                         # respects Retry-After

@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Bulwark" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#2F5BD3</item>
+        <item name="android:colorPrimary">#2F5BD3</item>
+        <item name="android:windowBackground">#F4F5F7</item>
+    </style>
+</resources>

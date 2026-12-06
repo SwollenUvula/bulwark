@@ -39,6 +39,13 @@ on your network and adapts as new traffic and new threats appear.
 That's it. Your settings live on the USB stick. To install permanently, open
 **Hardware → Install to disk** in the GUI, or run `bulwark-install`.
 
+## Phone app
+
+Watch Bulwark from your Android phone, anywhere, with **no port forwarding or VPN**: instant
+alerts plus an end-to-end encrypted dashboard, relayed through a free public service. Download
+[`android/bulwark.apk`](https://github.com/SwollenUvula/bulwark/raw/main/android/bulwark.apk),
+then pair it from the **Phone** tab. See [docs/PHONE.md](docs/PHONE.md).
+
 ## How it's built
 
 ```
