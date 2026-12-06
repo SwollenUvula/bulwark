@@ -217,16 +217,21 @@ def serve(daemon, http_port: int | None = None):
         return srv.serve_forever()
     m = daemon.cfg["management"]
     bind = m["gui_bind"] or netconfig.lan_ip(daemon.cfg)
-    for attempt in range(30):   # LAN address may still be coming up at boot
+    attempt = 0
+    while True:   # the LAN address may take a while to appear at boot: keep trying
         try:
             srv = ThreadingHTTPServer((bind, m["gui_port"]), make_handler(daemon, sessions, True))
             break
-        except OSError:
+        except OSError as e:
+            attempt += 1
+            if attempt in (1, 15) or attempt % 150 == 0:
+                log.warning("GUI waiting for %s:%s to be available (%s)", bind, m["gui_port"], e)
             time.sleep(2)
-    else:
-        log.error("could not bind GUI on %s:%s", bind, m["gui_port"])
+    try:
+        cert, key = ensure_cert()
+    except Exception as e:
+        log.error("could not create the GUI's TLS certificate: %s", e)
         return
-    cert, key = ensure_cert()
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert, key)
