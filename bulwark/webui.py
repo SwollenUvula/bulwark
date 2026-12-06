@@ -97,6 +97,7 @@ class Sessions:
 
 def make_handler(daemon, sessions: Sessions, secure: bool):
     class H(BaseHTTPRequestHandler):
+        timeout = 30              # drop idle keep-alive connections
         server_version = "bulwark"
         sys_version = ""
 
@@ -209,32 +210,64 @@ def make_handler(daemon, sessions: Sessions, secure: bool):
     return H
 
 
+class TLSServer(ThreadingHTTPServer):
+    """HTTPS server that does each TLS handshake in that connection's own thread.
+
+    Wrapping the listening socket instead makes accept() block on the handshake,
+    so one idle connection (browsers pre-connect without sending anything) would
+    freeze the whole GUI.
+    """
+    daemon_threads = True
+
+    def __init__(self, addr, handler, ctx: ssl.SSLContext):
+        self.ctx = ctx
+        super().__init__(addr, handler)
+
+    def finish_request(self, request, client_address):
+        request.settimeout(15)
+        try:
+            tls = self.ctx.wrap_socket(request, server_side=True)
+        except (ssl.SSLError, OSError) as e:
+            log.debug("TLS handshake with %s failed: %s", client_address[0], e)
+            return
+        try:
+            super().finish_request(tls, client_address)
+        finally:
+            try:
+                tls.close()
+            except OSError:
+                pass
+
+
+def tls_context(cert: Path, key: Path) -> ssl.SSLContext:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(cert, key)
+    return ctx
+
+
 def serve(daemon, http_port: int | None = None):
     sessions = Sessions()
     if http_port:   # development: plain HTTP, loopback only
         srv = ThreadingHTTPServer(("127.0.0.1", http_port), make_handler(daemon, sessions, False))
         log.warning("GUI (dev, plain HTTP) on http://127.0.0.1:%d", http_port)
         return srv.serve_forever()
+    try:   # before listening, so the port never accepts connections it can't serve
+        ctx = tls_context(*ensure_cert())
+    except Exception as e:
+        log.error("GUI disabled: could not set up its TLS certificate: %s", e)
+        return
     m = daemon.cfg["management"]
     bind = m["gui_bind"] or netconfig.lan_ip(daemon.cfg)
     attempt = 0
     while True:   # the LAN address may take a while to appear at boot: keep trying
         try:
-            srv = ThreadingHTTPServer((bind, m["gui_port"]), make_handler(daemon, sessions, True))
+            srv = TLSServer((bind, m["gui_port"]), make_handler(daemon, sessions, True), ctx)
             break
         except OSError as e:
             attempt += 1
             if attempt in (1, 15) or attempt % 150 == 0:
                 log.warning("GUI waiting for %s:%s to be available (%s)", bind, m["gui_port"], e)
             time.sleep(2)
-    try:
-        cert, key = ensure_cert()
-    except Exception as e:
-        log.error("could not create the GUI's TLS certificate: %s", e)
-        return
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-    ctx.load_cert_chain(cert, key)
-    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     log.info("GUI on https://%s:%d", bind, m["gui_port"])
     srv.serve_forever()

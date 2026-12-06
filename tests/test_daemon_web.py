@@ -104,3 +104,26 @@ def test_gui_javascript_parses():
         pytest.skip("node not installed")
     p = subprocess.run(["node", "--check", str(ROOT / "bulwark/static/app.js")], capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
+
+
+def test_https_gui_survives_idle_connections(daemon, tmp_path):
+    """Browsers pre-connect without sending anything; that must not freeze the GUI."""
+    import shutil
+    import socket
+    import ssl
+    if not shutil.which("openssl"):
+        pytest.skip("openssl not installed")
+    from bulwark.webui import TLSServer, ensure_cert, tls_context
+    ctx = tls_context(*ensure_cert(tmp_path / "tls"))
+    srv = TLSServer(("127.0.0.1", 0), make_handler(daemon, Sessions(), True), ctx)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_port
+    idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(3)]   # never send a byte
+    client = ssl.create_default_context()
+    client.check_hostname = False
+    client.verify_mode = ssl.CERT_NONE
+    with urllib.request.urlopen(f"https://127.0.0.1:{port}/api/state", context=client, timeout=5) as r:
+        assert json.loads(r.read())["configured"] is False
+    for s in idle:
+        s.close()
+    srv.shutdown()
