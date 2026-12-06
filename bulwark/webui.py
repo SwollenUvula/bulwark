@@ -28,9 +28,9 @@ STATIC = Path(__file__).parent / "static"
 TLS_DIR = Path("/etc/bulwark/tls")
 SESSION_TTL = 8 * 3600
 PBKDF2_ITERS = 600_000
-READ_CMDS = {"status", "disks", "leases", "hardware", "findings", "proposals", "blocks", "audit", "get_config", "ruleset"}
+READ_CMDS = {"status", "mobile_status", "disks", "leases", "hardware", "findings", "proposals", "blocks", "audit", "get_config", "ruleset"}
 WRITE_CMDS = {"approve", "reject", "block", "unblock", "set_mode", "save_config", "confirm",
-              "refresh_intel", "persist", "install"}
+              "refresh_intel", "persist", "install", "mobile_pair", "mobile_unpair"}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
          ".svg": "image/svg+xml"}
 
@@ -147,6 +147,8 @@ def make_handler(daemon, sessions: Sessions, secure: bool):
                     return self._json(404, {"error": "not found"})
                 return self._send(200, f.read_bytes(), TYPES.get(f.suffix, "application/octet-stream"))
             cmd = path[5:]
+            if cmd == "mobile/snapshot":   # phone app, live view on the LAN (read-only token)
+                return self._mobile_snapshot()
             if cmd == "state":
                 configured = daemon.cfg["system"]["configured"]
                 return self._json(200, {"configured": configured,
@@ -161,6 +163,22 @@ def make_handler(daemon, sessions: Sessions, secure: bool):
             if cmd not in READ_CMDS:
                 return self._json(404, {"error": "unknown"})
             self._json(200, daemon.api(cmd))
+
+        def _mobile_snapshot(self):
+            from . import mobile
+            m = daemon.cfg["mobile"]
+            auth = self.headers.get("Authorization", "")
+            ip = self.client_address[0]
+            if sessions.throttled(ip):
+                return self._json(429, {"error": "too many attempts"})
+            if not (m["enabled"] and m["token_hash"] and auth.startswith("Bearer ")
+                    and hmac.compare_digest(mobile.token_hash(auth[7:].strip()), m["token_hash"])):
+                sessions.fail(ip)
+                return self._json(401, {"error": "not paired"})
+            with daemon.lock:
+                snap = mobile.snapshot(daemon, compact_to=None)
+            snap["live"] = True
+            self._json(200, snap)
 
         def do_POST(self):
             ip = self.client_address[0]

@@ -23,7 +23,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from . import accel, config, hardware, netconfig, ruleset, threatintel, tuning
+from . import accel, config, hardware, mobile, netconfig, ruleset, threatintel, tuning
 from .detectors import (BruteForceDetector, FeatureAggregator, Finding, FloodDetector,
                         IntelHitDetector, PortScanDetector, SeasonalBaseline)
 from .engine import Audit, Engine
@@ -33,7 +33,7 @@ from .nft import CommitConfirm, Nft, NftError
 log = logging.getLogger("bulwark")
 CONTROL_SOCKET = "/run/bulwark/control.sock"
 WRITE_CMDS = {"approve", "reject", "block", "unblock", "set_mode", "save_config", "confirm",
-              "refresh_intel", "persist", "install"}
+              "refresh_intel", "persist", "install", "mobile_pair", "mobile_unpair"}
 
 
 def own_addresses() -> list[str]:
@@ -89,6 +89,8 @@ class Daemon:
         self.agg = FeatureAggregator()
         self.gpu = accel.GpuScorer(self.cfg)
         self.analyst = accel.LlmAnalyst(self.cfg)
+        self.mobile = mobile.MobileRelay(self)
+        self.audit.listeners = [self.mobile.on_audit]
 
     # ---------------- Actuator (called by the engine) ----------------
     def block(self, ip: str, ttl: int) -> None:
@@ -259,7 +261,26 @@ class Daemon:
             if cmd == "get_config":
                 c = copy.deepcopy(self.cfg)
                 c["wifi"]["passphrase"] = "********" if c["wifi"]["passphrase"] else ""
+                c["mobile"]["key"] = c["mobile"]["token_hash"] = "(hidden)"
                 return {"config": c}
+            if cmd == "mobile_status":
+                return self.mobile.status()
+            if cmd == "mobile_pair":
+                new = copy.deepcopy(self.cfg)
+                cert = None if self.dry_run else Path("/etc/bulwark/tls/cert.pem")
+                port = new["management"]["gui_port"]
+                local = f"https://{netconfig.lan_ip(new)}" + ("" if port == 443 else f":{port}")
+                new["mobile"], uri = mobile.new_pairing(new, cert, local)
+                self._save_and_apply(new, confirm_timeout=0)
+                self.mobile.next_snapshot = 0          # send a first snapshot right away
+                self.audit.write("mobile_paired")
+                return {"ok": True, "uri": uri}
+            if cmd == "mobile_unpair":
+                new = copy.deepcopy(self.cfg)
+                new["mobile"].update(enabled=False, topic="", key="", token_hash="")
+                self._save_and_apply(new, confirm_timeout=0)
+                self.audit.write("mobile_unpaired")
+                return {"ok": True}
             if cmd == "ruleset":
                 return {"ruleset": self.render()}
             if cmd == "approve":
@@ -282,6 +303,7 @@ class Daemon:
                 return {"ok": True}
             if cmd == "save_config":
                 incoming = a["config"]
+                incoming["mobile"] = copy.deepcopy(self.cfg["mobile"])   # managed by mobile_pair only
                 if incoming.get("wifi", {}).get("passphrase") == "********":
                     incoming["wifi"]["passphrase"] = self.cfg["wifi"]["passphrase"]
                 new = config.validate(config._merge(config.DEFAULTS, incoming))
@@ -449,6 +471,7 @@ class Daemon:
                 if until_empty and not any(s.is_alive() for s in sources):
                     with self.lock:
                         self._interval(buf, counters, time.time())
+                        self.mobile.tick(time.time())
                     return
             now = time.time()
             if now >= next_tick:
@@ -465,6 +488,8 @@ class Daemon:
                 summary = self.analyst.build_summary(f, s_, list(self.engine.findings), p_)
                 threading.Thread(target=self._analyst_run, args=(summary,), daemon=True).start()
                 next_analyst = now + analyst_every
+            with self.lock:
+                self.mobile.tick(now)
             if now >= next_save:
                 with self.lock:
                     self.persist()

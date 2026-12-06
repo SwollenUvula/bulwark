@@ -61,10 +61,16 @@ class Audit:
     def __init__(self, path: Path | None):
         self.path = Path(path) if path else None
         self.recent: deque = deque(maxlen=500)
+        self.listeners: list = []      # e.g. the phone-alert relay
 
     def write(self, event: str, **data) -> None:
         rec = {"ts": round(time.time(), 3), "event": event, **data}
         self.recent.append(rec)
+        for fn in self.listeners:
+            try:
+                fn(rec)
+            except Exception:          # a listener must never break auditing
+                logging.getLogger("bulwark.audit").exception("audit listener failed")
         if self.path:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a") as f:

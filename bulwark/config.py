@@ -102,6 +102,15 @@ DEFAULTS: dict[str, Any] = {
         "interval": "5m",
         "allow_remote": False,       # keep traffic data on the box
     },
+    "mobile": {                      # phone app (managed from the GUI's Phone tab)
+        "enabled": False,
+        "relay": "https://ntfy.sh",  # free, open-source relay; or your own ntfy server
+        "topic": "",
+        "key": "",                   # end-to-end key; only here and on the phone
+        "token_hash": "",            # read-only token for live view on the LAN
+        "snapshot_interval": "10m",
+        "daily_limit": 200,          # stay under ntfy.sh's free limit (250/day)
+    },
     "tuning": {
         "enabled": True,
         "conntrack_auto": True,
@@ -253,6 +262,16 @@ def validate(cfg: dict) -> dict:
     if not 0 < cfg["accel"]["gpu_threshold"] <= 1:
         raise ConfigError("accel.gpu_threshold must be in (0, 1]")
     parse_duration(cfg["analyst"]["interval"])
+    mo = cfg["mobile"]
+    if not str(mo["relay"]).startswith("https://"):
+        raise ConfigError("mobile.relay must use https")
+    if parse_duration(mo["snapshot_interval"]) < 60:
+        raise ConfigError("mobile.snapshot_interval must be at least 1m")
+    if not isinstance(mo["daily_limit"], int) or not 50 <= mo["daily_limit"] <= 1_000_000:
+        raise ConfigError("mobile.daily_limit must be between 50 and 1000000")
+    if mo["enabled"]:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", mo["topic"]) or len(mo["key"]) != 43:
+            raise ConfigError("mobile pairing data is invalid: pair the phone again")
     for p in cfg["detectors"]["bruteforce_ports"]:
         _port(p)
     return cfg
