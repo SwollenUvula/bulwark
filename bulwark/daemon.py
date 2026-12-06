@@ -166,10 +166,18 @@ class Daemon:
                 Path("/run/bulwark").mkdir(parents=True, exist_ok=True)
                 Path("/run/bulwark/setup-code").write_text(self.setup_code + "\n")
                 try:
-                    Path("/etc/issue").write_text(msg)
+                    Path("/etc/issue").write_text(msg)   # shown by future login prompts
                     netconfig.write_all(self.cfg)
                 except OSError:
                     pass
+                # The login prompt may already be on screen, so also print straight to it.
+                for tty in ("/dev/tty1", "/dev/console"):
+                    try:
+                        with open(tty, "w") as t:
+                            t.write("\r\n" + msg.replace("\n", "\r\n"))
+                        break
+                    except OSError:
+                        continue
 
     def complete_setup(self, data: dict) -> dict:
         from .webui import set_password
