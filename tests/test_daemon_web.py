@@ -127,3 +127,21 @@ def test_https_gui_survives_idle_connections(daemon, tmp_path):
     for s in idle:
         s.close()
     srv.shutdown()
+
+
+def test_http_redirects_to_https():
+    import http.client
+    from bulwark.webui import RedirectHandler
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+    srv.https_port = 443
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+    c.request("GET", "/anything")
+    r = c.getresponse()
+    assert r.status == 301 and r.getheader("Location") == "https://127.0.0.1/"
+    srv.shutdown()
+
+
+def test_management_ports_include_http_redirect(cfg):
+    from bulwark import ruleset
+    assert "tcp dport { 22, 80, 443 } accept" in ruleset.render(cfg)

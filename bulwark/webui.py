@@ -15,6 +15,7 @@ import logging
 import secrets
 import ssl
 import subprocess
+import threading
 import time
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -239,6 +240,39 @@ class TLSServer(ThreadingHTTPServer):
                 pass
 
 
+class RedirectHandler(BaseHTTPRequestHandler):
+    """Plain http:// -> https:// so typing just the address works."""
+    timeout = 10
+    server_version = "bulwark"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_GET(self):
+        host = self.server.server_address[0]
+        port = self.server.https_port
+        self.send_response(301)
+        self.send_header("Location", f"https://{host}" + ("" if port == 443 else f":{port}") + "/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_HEAD = do_GET
+    do_POST = do_GET
+
+
+def serve_redirect(bind: str, https_port: int, port: int = 80) -> None:
+    while True:
+        try:
+            srv = ThreadingHTTPServer((bind, port), RedirectHandler)
+            break
+        except OSError:
+            time.sleep(2)
+    srv.https_port = https_port
+    srv.daemon_threads = True
+    srv.serve_forever()
+
+
 def tls_context(cert: Path, key: Path) -> ssl.SSLContext:
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -269,5 +303,6 @@ def serve(daemon, http_port: int | None = None):
             if attempt in (1, 15) or attempt % 150 == 0:
                 log.warning("GUI waiting for %s:%s to be available (%s)", bind, m["gui_port"], e)
             time.sleep(2)
-    log.info("GUI on https://%s:%d", bind, m["gui_port"])
+    threading.Thread(target=serve_redirect, args=(bind, m["gui_port"]), daemon=True).start()
+    log.info("GUI on https://%s:%d (http:// redirects there)", bind, m["gui_port"])
     srv.serve_forever()

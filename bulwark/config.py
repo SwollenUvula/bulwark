@@ -51,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "management": {
         "allow_from": ["192.168.1.0/24"],
-        "ports": [22, 443],
+        "ports": [22, 80, 443],      # SSH, http->https redirect, GUI
         "gui_port": 443,
         "gui_bind": "",              # empty = LAN address
     },
