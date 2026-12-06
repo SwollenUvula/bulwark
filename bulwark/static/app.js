@@ -287,6 +287,30 @@ const TABS = {
       d.live_usb ? installCard(d.disks) : card("Storage", el("p", {}, "Installed on an internal disk.")));
   },
 
+  async phone() {
+    const st = await api("mobile_status");
+    const out = el("div", {});
+    const pairBtn = el("button", { onclick: async () => {
+      if (st.enabled && !confirm("Pair a new phone? The phone that is paired now will stop receiving updates.")) return;
+      try { const r = await api("mobile_pair", {}); showQR(out, r.uri); }
+      catch (e) { out.replaceChildren(el("p", { class: "err" }, e.message)); }
+    } }, st.enabled ? "Pair a different phone" : "Pair my phone");
+    const status = st.enabled ? [
+      el("p", {}, el("b", {}, "Paired. "), st.last_ok ? `Last update reached the relay ${ago(st.last_ok)}.` : "Waiting for the first update…"),
+      st.last_error ? el("p", { class: "err" }, `Relay problem: ${st.last_error}`) : null,
+      el("p", { class: "muted" }, `${st.sent_today} of ${st.daily_limit} relay messages used today · dashboard snapshot every ${st.snapshot_interval}, alerts within about a minute.`),
+      el("button", { class: "ghost", onclick: async () => {
+        if (!confirm("Unpair the phone? It will stop receiving updates.")) return;
+        await api("mobile_unpair", {}); TABS.phone(); } }, "Unpair")] :
+      [el("p", { class: "muted" }, "No phone paired.")];
+    app().replaceChildren(el("h2", {}, "Phone app"),
+      card("See Bulwark on your phone, from anywhere",
+        el("p", {}, "No port forwarding or VPN. Bulwark sends an encrypted dashboard snapshot every few minutes, plus instant alerts, through a free public relay (" + st.relay + "). The relay only ever sees scrambled data: the key is in the QR code and never leaves your network."),
+        el("p", {}, "When your phone is on Bulwark's own network, the app switches to a live view that updates every few seconds."),
+        el("ol", {}, el("li", {}, "Install the Bulwark app on your Android phone (Android 9 or newer)."),
+          el("li", {}, "Press the button below, then scan the QR code with the app.")),
+        ...status, el("p", {}, pairBtn), out));
+  },
   async log() {
     const { audit } = await api("audit");
     app().replaceChildren(el("h2", {}, "Activity log"), card(null, table(["When", "Event", "Details"], audit.map((a) => {
@@ -309,6 +333,20 @@ function installCard(disks) {
         try { const r = await api("install", { disk: chosen, confirm: confirmIn.value.trim() }); msg.textContent = r.message; }
         catch (e) { msg.textContent = e.message; } } }, "Install to disk"))] :
       el("p", { class: "muted" }, "No internal disks found."), msg);
+}
+
+function showQR(box, uri) {
+  const qr = qrcode(0, "M");
+  qr.addData(uri);
+  qr.make();
+  const n = qr.getModuleCount(), cell = 6, pad = 4, size = (n + pad * 2) * cell;
+  const cv = el("canvas", { width: size, height: size, class: "qr" });
+  const g = cv.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, size, size); g.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect((c + pad) * cell, (r + pad) * cell, cell, cell);
+  const link = el("input", { readonly: true, value: uri, onclick: (e) => e.target.select() });
+  box.replaceChildren(el("p", {}, el("b", {}, "Scan this with the Bulwark app."), " Keep it private: anyone with this code can view your dashboard. Leave this page once you've scanned it."),
+    cv, el("details", {}, el("summary", {}, "Can't scan? Copy the pairing link instead"), link));
 }
 
 function stat(v, k) { return el("div", { class: "card stat" }, el("div", { class: "v" }, v), el("div", { class: "k" }, k)); }

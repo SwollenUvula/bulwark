@@ -55,3 +55,4 @@ label { display: block; margin: .6rem 0 .25rem; font-size: .9rem; }
 .err { color: var(--bad); margin-top: .6rem; min-height: 1.2em; }
 pre { white-space: pre-wrap; font-size: .82rem; background: var(--bg); padding: .8rem; border-radius: 6px; overflow: auto; max-height: 500px; }
 .nic { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.qr{display:block;max-width:100%;height:auto;margin:12px 0;border-radius:6px;image-rendering:pixelated}
