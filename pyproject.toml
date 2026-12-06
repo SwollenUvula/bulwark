@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bulwark"
+version = "0.1.0"
+description = "Adaptive open-source firewall/router with a self-learning threat engine"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = []   # standard library only, so it runs on every CPU architecture
+
+[project.scripts]
+bulwarkd = "bulwark.daemon:main"
+bulwarkctl = "bulwark.cli:main"
+
+[tool.setuptools]
+packages = ["bulwark"]
+
+[tool.setuptools.package-data]
+bulwark = ["static/*"]

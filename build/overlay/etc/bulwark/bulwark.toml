@@ -1,0 +1,4 @@
+# Bulwark ships unconfigured: the setup wizard (https://192.168.1.1) fills this in.
+[system]
+mode = "suggest"
+configured = false

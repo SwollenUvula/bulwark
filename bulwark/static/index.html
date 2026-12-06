@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bulwark</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">&#9670;</span> Bulwark <small id="host"></small></div>
+  <nav id="nav" hidden>
+    <button data-tab="dash" class="on">Overview</button>
+    <button data-tab="devices">Devices</button>
+    <button data-tab="security">Security</button>
+    <button data-tab="router">Router</button>
+    <button data-tab="ai">AI &amp; GPU</button>
+    <button data-tab="hw">Hardware</button>
+    <button data-tab="log">Log</button>
+    <button id="logout" class="ghost">Sign out</button>
+  </nav>
+</header>
+
+<div id="banner" hidden></div>
+<main id="app"><p class="muted">Loading&hellip;</p></main>
+</body>
+</html>

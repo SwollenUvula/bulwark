@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+name="bulwarkd"
+description="Bulwark adaptive firewall/router"
+command="/usr/bin/bulwarkd"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/bulwark/bulwarkd.log"
+error_log="/var/log/bulwark/bulwarkd.log"
+
+depend() {
+	need localmount
+	after bootmisc modules sysctl
+	before networking
+	use dnsmasq
+}
+
+start_pre() {
+	checkpath -d -m 0750 /var/log/bulwark /var/lib/bulwark /run/bulwark
+}

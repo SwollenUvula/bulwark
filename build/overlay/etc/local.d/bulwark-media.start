@@ -1,0 +1,13 @@
+#!/bin/sh
+# Live-USB mode: find the boot USB and use it to save settings (lbu) and packages.
+[ -f /etc/lbu/lbu.conf ] && grep -q '^LBU_MEDIA=' /etc/lbu/lbu.conf && exit 0
+for m in /media/*; do
+	[ -e "$m/.alpine-release" ] || continue
+	mount -o remount,rw "$m" 2>/dev/null || continue   # read-only ISO9660: no persistence
+	name=${m#/media/}
+	echo "LBU_MEDIA=$name" >> /etc/lbu/lbu.conf
+	mkdir -p "$m/cache" && setup-apkcache "$m/cache" >/dev/null 2>&1
+	lbu commit -d
+	logger -t bulwark "settings will be saved to the boot USB ($name)"
+	exit 0
+done

@@ -1,0 +1,15 @@
+# Development config: run on any Linux box with --dry-run (changes nothing).
+[system]
+mode = "auto"
+configured = true
+
+[interfaces]
+wan = ["eth0"]
+lan = ["eth1", "eth2"]
+
+[threatintel]
+enabled = false
+
+[engine]
+warmup_samples = 5
+interval = 2

@@ -1,0 +1,5 @@
+# GPU scorer for NVIDIA GPUs. Run with: --gpus all --network host
+FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+COPY sidecar.py /opt/bulwark-ai/sidecar.py
+USER 1000
+CMD ["python3", "/opt/bulwark-ai/sidecar.py"]

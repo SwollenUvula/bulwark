@@ -1,0 +1,4 @@
+# GPU scorer for AMD GPUs. Run with: --device /dev/kfd --device /dev/dri --network host
+FROM rocm/pytorch:latest
+COPY sidecar.py /opt/bulwark-ai/sidecar.py
+CMD ["python3", "/opt/bulwark-ai/sidecar.py"]

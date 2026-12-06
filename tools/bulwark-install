@@ -1,0 +1,40 @@
+#!/bin/sh
+# Install Bulwark from the live USB onto an internal disk, keeping all settings.
+#   bulwark-install            interactive
+#   bulwark-install sda --yes  non-interactive (used by the web GUI)
+set -eu
+boot_dev=$(awk '$2 ~ "^/media/" {print $1}' /proc/mounts | head -n1 | sed 's/[0-9]*$//; s/p$//')
+
+list() {
+	lsblk -dno NAME,SIZE,MODEL,TRAN | while read -r n rest; do
+		case "$n" in loop*|ram*|zram*|sr*) continue;; esac
+		[ "/dev/$n" = "$boot_dev" ] && continue
+		echo "$n $rest"
+	done
+}
+
+[ "${1:-}" = "--list" ] && { list; exit 0; }
+disk=${1:-}
+if [ -z "$disk" ]; then
+	echo "Disks you can install to (the USB you booted from is not listed):"
+	list
+	printf "Disk to ERASE and install to (e.g. sda, nvme0n1): "
+	read -r disk
+fi
+list | awk '{print $1}' | grep -qx "$disk" || { echo "not an installable disk: $disk" >&2; exit 1; }
+if [ "${2:-}" != "--yes" ]; then
+	printf "ALL DATA on /dev/%s will be erased. Type the disk name again to confirm: " "$disk"
+	read -r again
+	[ "$again" = "$disk" ] || { echo "cancelled"; exit 1; }
+fi
+
+lbu commit -d || true                        # save current settings first
+ovl=$(ls -t /media/*/*.apkovl.tar.gz 2>/dev/null | head -n1 || true)
+export ERASE_DISKS="/dev/$disk" BOOTLOADER=grub USE_EFI=$([ -d /sys/firmware/efi ] && echo 1 || echo "")
+setup-disk -m sys -s 0 "/dev/$disk"
+if [ -n "$ovl" ]; then                       # carry settings onto the installed system
+	mnt=$(mktemp -d)
+	root=$(lsblk -lnpo NAME "/dev/$disk" | tail -n1)
+	mount "$root" "$mnt" && tar -xzf "$ovl" -C "$mnt" && umount "$mnt"
+fi
+echo "Installed. Remove the USB drive and reboot."

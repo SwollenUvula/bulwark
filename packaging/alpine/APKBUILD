@@ -1,0 +1,23 @@
+# Maintainer: Bulwark contributors
+pkgname=bulwark
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Bulwark adaptive firewall/router daemon and web GUI"
+url="https://github.com/bulwark-os/bulwark"
+arch="noarch"
+license="MIT"
+depends="python3 nftables conntrack-tools ethtool iproute2 dnsmasq openssl"
+makedepends="py3-setuptools py3-build py3-installer py3-wheel"
+source="bulwark-src.tar.gz"
+builddir="$srcdir"
+options="!check"   # tests run in CI with pytest
+
+build() {
+	python3 -m build --wheel --no-isolation
+}
+
+package() {
+	python3 -m installer -d "$pkgdir" dist/*.whl
+	install -Dm755 tools/bulwark-install "$pkgdir"/usr/sbin/bulwark-install
+	install -Dm755 build/overlay/etc/init.d/bulwarkd "$pkgdir"/etc/init.d/bulwarkd
+}
