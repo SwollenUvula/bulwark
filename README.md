@@ -100,3 +100,9 @@ report results, especially for unusual NICs and boards.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Bulwark builds on other people's open-source work and data (Kotlin, ZXing, qrcode.js, Natural
+Earth, DB-IP, Alpine Linux, Ollama and more). [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+lists each one with its license, and the full texts are in [licenses/](licenses/). The web
+dashboard links to them at the bottom of every page, and the phone app shows them under
+⋮ → Open-source licenses. After changing any of these files, run `tools/gen-notices.py`.

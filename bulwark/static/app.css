@@ -84,3 +84,7 @@ pre { white-space: pre-wrap; font-size: .82rem; background: var(--bg); padding: 
 .sw.dotb{border-radius:50%;width:10px;background:var(--bad);opacity:.7}.sw.ring{border-radius:50%;width:10px;border:2px solid var(--bad)}
 .barcell{display:flex;align-items:center;gap:.5rem}.bar{display:inline-block;height:8px;border-radius:4px;background:var(--bad);opacity:.75;max-width:120px}
 .small{font-size:.82rem}
+
+/* footer: licenses link */
+.foot { text-align: center; padding: 8px 0 20px; font-size: 12px; }
+.foot a { color: var(--muted, #6b7280); }

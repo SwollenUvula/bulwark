@@ -32,7 +32,8 @@ READ_CMDS = {"status", "ddos_status", "geo_map", "mobile_status", "disks", "leas
 WRITE_CMDS = {"approve", "reject", "block", "unblock", "set_mode", "save_config", "confirm",
               "refresh_intel", "persist", "install", "mobile_pair", "mobile_unpair"}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
-         ".svg": "image/svg+xml", ".json": "application/json"}
+         ".svg": "image/svg+xml", ".json": "application/json",
+         ".txt": "text/plain; charset=utf-8"}
 
 
 def hash_password(pw: str, salt: bytes | None = None) -> str:

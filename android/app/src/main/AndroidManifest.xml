@@ -37,6 +37,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".LicensesActivity" android:exported="false" android:label="Open-source licenses" />
+
         <!-- QR scanner from zxing-android-embedded, kept in portrait -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

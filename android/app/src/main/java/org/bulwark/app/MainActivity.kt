@@ -160,6 +160,7 @@ class MainActivity : Activity() {
         if (!batteryExempt()) m.menu.add(0, 2, 0, "Get alerts on time (battery setting)")
         m.menu.add(0, 3, 0, "Pair again (scan new code)")
         m.menu.add(0, 4, 0, "Unpair this phone")
+        m.menu.add(0, 5, 0, "Open-source licenses")
         m.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> refresh()
@@ -169,11 +170,14 @@ class MainActivity : Activity() {
                     .setMessage("This phone stops receiving Bulwark updates. Also press Unpair on Bulwark's Phone tab.")
                     .setPositiveButton("Unpair") { _, _ -> RelayService.stop(this); store.pairing = null; live = null; render() }
                     .setNegativeButton("Cancel", null).show()
+                5 -> licenses()
             }
             true
         }
         m.show()
     }
+
+    private fun licenses() = startActivity(Intent(this, LicensesActivity::class.java))
 
     private fun refresh() {
         RelayService.start(this, reconnect = true)
@@ -358,6 +362,11 @@ class MainActivity : Activity() {
         })
         root.addView(text("Everything Bulwark sends is encrypted with a key that only your firewall and this phone have.", 12f, cMuted).apply {
             gravity = Gravity.CENTER; setPadding(dp(8), dp(24), dp(8), 0)
+        })
+        root.addView(Button(this).apply {
+            text = "Open-source licenses"; isAllCaps = false; textSize = 12f; setTextColor(cMuted); background = null
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(40)).apply { topMargin = dp(8) }
+            setOnClickListener { licenses() }
         })
     }
 
