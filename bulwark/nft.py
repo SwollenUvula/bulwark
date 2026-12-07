@@ -47,6 +47,17 @@ class Nft:
         except NftError as e:
             log.debug("delete element %s from %s: %s", ip, set_name, e)
 
+    def counters(self) -> dict[str, tuple[int, int]]:
+        """Named counters in Bulwark's table: name -> (packets, bytes)."""
+        import json
+        out = self._run(["-j", "list", "counters", "table", "inet", TABLE])
+        res = {}
+        for item in json.loads(out or "{}").get("nftables", []):
+            c = item.get("counter")
+            if c and "name" in c:
+                res[c["name"]] = (int(c.get("packets", 0)), int(c.get("bytes", 0)))
+        return res
+
     def replace_set(self, set_name: str, elems: list[str], chunk: int = 5000) -> None:
         """Atomically replace the contents of an interval set."""
         lines = [f"flush set inet {TABLE} {set_name}"]

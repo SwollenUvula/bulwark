@@ -28,7 +28,7 @@ STATIC = Path(__file__).parent / "static"
 TLS_DIR = Path("/etc/bulwark/tls")
 SESSION_TTL = 8 * 3600
 PBKDF2_ITERS = 600_000
-READ_CMDS = {"status", "mobile_status", "disks", "leases", "hardware", "findings", "proposals", "blocks", "audit", "get_config", "ruleset"}
+READ_CMDS = {"status", "ddos_status", "mobile_status", "disks", "leases", "hardware", "findings", "proposals", "blocks", "audit", "get_config", "ruleset"}
 WRITE_CMDS = {"approve", "reject", "block", "unblock", "set_mode", "save_config", "confirm",
               "refresh_intel", "persist", "install", "mobile_pair", "mobile_unpair"}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",

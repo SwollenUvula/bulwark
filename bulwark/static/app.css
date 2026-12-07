@@ -56,3 +56,10 @@ label { display: block; margin: .6rem 0 .25rem; font-size: .9rem; }
 pre { white-space: pre-wrap; font-size: .82rem; background: var(--bg); padding: .8rem; border-radius: 6px; overflow: auto; max-height: 500px; }
 .nic { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem 0; border-bottom: 1px solid var(--line); }
 .qr{display:block;max-width:100%;height:auto;margin:12px 0;border-radius:6px;image-rendering:pixelated}
+.spread{justify-content:space-between}.spread>*{flex:0 0 auto}
+.grid.tight{gap:.6rem;margin:.6rem 0}.grid.tight .card{margin:0;padding:.7rem .9rem}
+.spark{width:100%;height:70px;display:block;margin:.4rem 0 .8rem}
+.spark-line{fill:none;stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke}
+.spark-area{fill:var(--accent);opacity:.12}
+.card.attack{border-color:var(--bad);box-shadow:0 0 0 2px color-mix(in srgb,var(--bad) 25%,transparent)}
+.card.attack .spark-line{stroke:var(--bad)}.card.attack .spark-area{fill:var(--bad)}

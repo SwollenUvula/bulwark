@@ -81,6 +81,22 @@ DEFAULTS: dict[str, Any] = {
         "bruteforce_ports": [21, 22, 23, 25, 110, 143, 445, 993, 995, 1433, 3306, 3389, 5432, 5900],
         "flood_syn_per_sec": 200,
     },
+    "ddos": {                        # flood protection (see docs/DDOS.md)
+        "enabled": True,
+        "antispoof": True,           # drop internet packets claiming private/impossible sources
+        "syn_per_source": 100,       # new TCP connections/s one internet address may open
+        "udp_per_source": 500,       # new UDP flows/s one internet address may start
+        "conn_per_source": 1000,     # connections one internet address may hold open
+        "attack_drop_pps": 2000,     # shield drops/s that mean "under attack"
+        "attack_factor": 4,          # under attack, per-source limits are divided by this
+        "calm_after": "5m",          # quiet time before leaving attack mode
+        "subnet_block_after": 8,     # blocked addresses in one /24 before blocking the /24 (4 under attack)
+    },
+    "geo": {                         # attack map: country lookup done on the box
+        "enabled": True,
+        "source": "https://download.db-ip.com/free/dbip-country-lite-{month}.csv.gz",
+        "refresh": "30d",
+    },
     "threatintel": {
         "enabled": True,
         "refresh": "12h",
@@ -262,6 +278,18 @@ def validate(cfg: dict) -> dict:
     if not 0 < cfg["accel"]["gpu_threshold"] <= 1:
         raise ConfigError("accel.gpu_threshold must be in (0, 1]")
     parse_duration(cfg["analyst"]["interval"])
+    dd = cfg["ddos"]
+    for k, lo, hi in (("syn_per_source", 5, 1_000_000), ("udp_per_source", 5, 1_000_000),
+                      ("conn_per_source", 20, 10_000_000), ("attack_drop_pps", 50, 100_000_000),
+                      ("attack_factor", 1, 100), ("subnet_block_after", 2, 256)):
+        if not isinstance(dd[k], int) or isinstance(dd[k], bool) or not lo <= dd[k] <= hi:
+            raise ConfigError(f"ddos.{k} must be a whole number between {lo} and {hi}")
+    if parse_duration(dd["calm_after"]) < 30:
+        raise ConfigError("ddos.calm_after must be at least 30s")
+    g = cfg["geo"]
+    if not str(g["source"]).startswith("https://"):
+        raise ConfigError("geo.source must be an https:// URL")
+    parse_duration(g["refresh"])
     mo = cfg["mobile"]
     if not str(mo["relay"]).startswith("https://"):
         raise ConfigError("mobile.relay must use https")

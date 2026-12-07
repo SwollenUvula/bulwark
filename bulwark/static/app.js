@@ -191,12 +191,13 @@ const TABS = {
   },
 
   async security() {
-    const [{ proposals }, { blocks }, { findings }] = await Promise.all([api("proposals"), api("blocks"), api("findings")]);
+    const [{ proposals }, { blocks }, { findings }, dd] = await Promise.all([api("proposals"), api("blocks"), api("findings"), api("ddos_status")]);
     const pending = proposals.filter((p) => p.status === "pending");
     const act = (cmd, args) => async () => { try { const r = await api(cmd, args); if (r.ok === false) alert(r.message); } catch (e) { alert(e.message); } TABS.security(); };
     const ipIn = el("input", { placeholder: "IP address to block" });
     app().replaceChildren(
       el("h2", {}, "Security"),
+      ddosCard(dd),
       card(`Needs your approval (${pending.length})`, table(["What", "Why", "Confidence", "From", ""], pending.map((p) =>
         el("tr", {}, el("td", {}, describe(p)), el("td", {}, p.reason), el("td", {}, pct(p.confidence)),
           el("td", {}, el("span", { class: "pill" }, p.source)),
@@ -347,6 +348,49 @@ function showQR(box, uri) {
   const link = el("input", { readonly: true, value: uri, onclick: (e) => e.target.select() });
   box.replaceChildren(el("p", {}, el("b", {}, "Scan this with the Bulwark app."), " Keep it private: anyone with this code can view your dashboard. Leave this page once you've scanned it."),
     cv, el("details", {}, el("summary", {}, "Can't scan? Copy the pairing link instead"), link));
+}
+
+const fmt = (n) => Math.round(n).toLocaleString();
+
+function sparkline(points, w = 520, h = 70) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.setAttribute("class", "spark");
+  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Packets dropped per second, recent history");
+  if (points.length < 2) return svg;
+  const max = Math.max(1, ...points.map((p) => p[1]));
+  const xy = points.map((p, i) => [(i / (points.length - 1)) * w, h - 4 - (p[1] / max) * (h - 8)]);
+  const area = document.createElementNS(NS, "path");
+  area.setAttribute("d", `M0,${h} ` + xy.map(([x, y]) => `L${x.toFixed(1)},${y.toFixed(1)}`).join(" ") + ` L${w},${h} Z`);
+  area.setAttribute("class", "spark-area");
+  const line = document.createElementNS(NS, "path");
+  line.setAttribute("d", xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" "));
+  line.setAttribute("class", "spark-line");
+  svg.append(area, line);
+  return svg;
+}
+
+function ddosCard(d) {
+  const state = !d.armed ? el("span", { class: "pill" }, "Off") :
+    d.attack ? el("span", { class: "pill bad" }, `UNDER ATTACK · since ${ago(d.attack_since)}`) :
+      el("span", { class: "pill ok" }, "Armed · all quiet");
+  const L = d.limits;
+  return el("div", { class: "card" + (d.attack ? " attack" : "") },
+    el("div", { class: "row spread" }, el("h3", {}, "DDoS shield"), state),
+    d.error ? el("p", { class: "err" }, `Can't read the shield's counters: ${d.error}`) : null,
+    el("div", { class: "grid tight" },
+      stat(fmt(d.drop_pps), "packets/s being dropped now"),
+      stat(fmt(d.peak_pps), "peak since start"),
+      stat(fmt(d.layers.reduce((a, l) => a + l.total, 0)), "packets dropped in total")),
+    sparkline(d.history),
+    table(["Layer", "Dropping now", "Total"], d.layers.map((l) => el("tr", {},
+      el("td", {}, l.label), el("td", {}, `${fmt(l.pps)}/s`), el("td", {}, fmt(l.total))))),
+    el("p", { class: "muted" },
+      `Each internet address may open ${L.syn_per_source} new connections/s, start ${L.udp_per_source} UDP flows/s and hold ${L.conn_per_source} connections. ` +
+      (d.attack ? "These limits are tightened while the attack lasts." : `Above ${fmt(L.attack_drop_pps)} drops/s the shield tightens them automatically.`) +
+      " Your own network and management devices are never limited."),
+    d.top_sources?.length ? el("details", {}, el("summary", {}, "Busiest sources in the last few seconds"),
+      table(["Address", "Events"], d.top_sources.map(([ip, n]) => el("tr", {}, el("td", {}, ip), el("td", {}, fmt(n)))))) : null);
 }
 
 function stat(v, k) { return el("div", { class: "card stat" }, el("div", { class: "v" }, v), el("div", { class: "k" }, k)); }

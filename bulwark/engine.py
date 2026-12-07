@@ -95,6 +95,8 @@ class Guardrails:
         self.actions: deque = deque()
 
     def check_block(self, ip: str, active: int) -> tuple[bool, str]:
+        if "/" in ip:
+            return self._check_net(ip, active)
         try:
             a = ipaddress.ip_address(ip)
         except ValueError:
@@ -107,6 +109,24 @@ class Guardrails:
             return False, "allowlisted / management address"
         if a.is_private and not self.allow_private:
             return False, "private address (enable engine.allow_private_blocks to allow)"
+        if active >= self.max_blocks:
+            return False, f"block cap reached ({self.max_blocks})"
+        return True, "ok"
+
+    def _check_net(self, target: str, active: int) -> tuple[bool, str]:
+        """Network-range blocks (used against distributed floods): only small public ranges."""
+        try:
+            n = ipaddress.ip_network(target, strict=True)
+        except ValueError:
+            return False, "not a network"
+        if n.prefixlen < (24 if n.version == 4 else 48):
+            return False, "range too large to block automatically"
+        if not n.is_global:
+            return False, "private or special-purpose range"
+        if any(a in n for a in self.own if a.version == n.version):
+            return False, "contains the firewall's own address"
+        if any(n.overlaps(p) for p in self.protected if p.version == n.version):
+            return False, "overlaps an allowlisted / management range"
         if active >= self.max_blocks:
             return False, f"block cap reached ({self.max_blocks})"
         return True, "ok"
@@ -147,6 +167,8 @@ class Engine:
         self.proposals: dict[int, Proposal] = {}
         self.findings: deque = deque(maxlen=1000)
         self._ids = itertools.count(1)
+        dd = cfg.get("ddos", {})
+        self.subnet_after = dd.get("subnet_block_after", 8) if dd.get("enabled", True) else 0
 
     @property
     def mode(self) -> str:
@@ -200,6 +222,27 @@ class Engine:
                 p.status = "applied"
         self.audit.write("block", ip=ip, ttl=ttl, reason=reason, auto=auto)
         log.warning("blocked %s for %ss (%s)", ip, ttl, reason)
+        if auto:
+            self._maybe_block_range(ip, now)
+
+    def _maybe_block_range(self, ip: str, now: float) -> None:
+        """Many attackers from one /24 (v4) or /48 (v6): block the whole range in one go."""
+        if not self.subnet_after or "/" in ip:
+            return
+        a = ipaddress.ip_address(ip)
+        net = ipaddress.ip_network(f"{ip}/{24 if a.version == 4 else 48}", strict=False)
+        key = str(net)
+        if key in self.blocks:
+            return
+        members = [b for b in self.blocks if "/" not in b and ipaddress.ip_address(b) in net]
+        if len(members) < self.subnet_after:
+            return
+        ok, why = self.guard.check_block(key, len(self.blocks))
+        if not ok:
+            return
+        if self.guard.take_token(now):
+            ttl = max(int(self.blocks[m] - now) for m in members)
+            self._block(key, ttl, f"{len(members)} attacking addresses in {key}", now, auto=True)
 
     # ---- proposals ----
     def propose(self, kind: str, target: str, params: dict, reason: str, conf: float,

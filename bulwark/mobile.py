@@ -211,6 +211,14 @@ def alert_for(rec: dict) -> dict | None:
     if ev == "finding" and rec.get("kind") in ("intel_contact", "syn_flood"):
         return {"title": "Possible compromised device" if rec["kind"] == "intel_contact" else "Flood attack",
                 "body": rec.get("detail", ""), "level": "warning"}
+    if ev == "ddos_attack":
+        return {"title": "Under attack: DDoS shield tightened",
+                "body": f"Dropping about {rec.get('drop_pps', 0):,} packets/s"
+                        + (f", mostly {rec['kind'].lower()}" if rec.get("kind") else "")
+                        + ". Per-source limits are tighter until it stops.", "level": "warning"}
+    if ev == "ddos_calm":
+        return {"title": "Attack over", "body": f"Lasted about {rec.get('minutes', 0)} min, peak "
+                f"{rec.get('peak_pps', 0):,} packets/s dropped. Limits are back to normal.", "level": "info"}
     if ev in ("failsafe", "rollback"):
         return {"title": "Firewall safety mode" if ev == "failsafe" else "Settings rolled back",
                 "body": rec.get("error", "A change was undone automatically."), "level": "warning"}

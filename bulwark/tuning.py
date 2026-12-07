@@ -49,6 +49,17 @@ def plan(inv: Inventory, cfg: dict, ethtool_ring=None) -> list[Action]:
                            f"{inv.ram_mb} MB RAM -> {size} tracked connections"))
         acts.append(Action("sysfs", "/sys/module/nf_conntrack/parameters/hashsize", str(size // 4),
                            "conntrack hash buckets = max/4"))
+    if cfg.get("ddos", {}).get("enabled"):
+        for key, val, why in (
+                ("net.ipv4.tcp_syncookies", "1", "SYN cookies: survive SYN floods without filling the backlog"),
+                ("net.ipv4.tcp_max_syn_backlog", "8192", "larger half-open connection queue"),
+                ("net.ipv4.tcp_synack_retries", "3", "give up on unanswered handshakes sooner"),
+                ("net.ipv4.conf.all.rp_filter", "2", "drop packets with no route back to their source (anti-spoofing)"),
+                ("net.ipv4.conf.default.rp_filter", "2", "same, for interfaces created later"),
+                ("net.ipv4.icmp_ignore_bogus_error_responses", "1", "ignore bogus ICMP errors"),
+                ("net.ipv4.conf.all.accept_source_route", "0", "refuse source-routed packets"),
+                ("net.netfilter.nf_conntrack_tcp_timeout_syn_recv", "30", "forget half-open connections faster")):
+            acts.append(Action("sysctl", key, val, why))
     for nic in inv.nics:
         acts.append(Action("ethtool", nic.name, ["-K", nic.name, "lro", "off"],
                            "LRO breaks packet forwarding on routers"))

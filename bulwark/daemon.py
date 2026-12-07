@@ -23,7 +23,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from . import accel, config, hardware, mobile, netconfig, ruleset, threatintel, tuning
+from . import accel, config, ddos, hardware, mobile, netconfig, ruleset, threatintel, tuning
 from .detectors import (BruteForceDetector, FeatureAggregator, Finding, FloodDetector,
                         IntelHitDetector, PortScanDetector, SeasonalBaseline)
 from .engine import Audit, Engine
@@ -81,6 +81,7 @@ class Daemon:
         self.live_usb = is_live_usb()
         self.last_interval = ({}, Counter(), Counter())
         self._build()
+        self.shield = ddos.Shield(self)
 
     def _build(self):
         self.engine = Engine(self.cfg, self, self.audit, own_addresses())
@@ -93,13 +94,16 @@ class Daemon:
         self.audit.listeners = [self.mobile.on_audit]
 
     # ---------------- Actuator (called by the engine) ----------------
+    @staticmethod
+    def _block_set(target: str) -> str:
+        n = ipaddress.ip_network(target, strict=False)
+        return ("blocknet_" if ruleset.is_net(target) else "block_") + ("v4" if n.version == 4 else "v6")
+
     def block(self, ip: str, ttl: int) -> None:
-        s = "block_v4" if ipaddress.ip_address(ip).version == 4 else "block_v6"
-        self.nft.add_element(s, ip, ttl)
+        self.nft.add_element(self._block_set(ip), ip, ttl)
 
     def unblock(self, ip: str) -> None:
-        s = "block_v4" if ipaddress.ip_address(ip).version == 4 else "block_v6"
-        self.nft.delete_element(s, ip)
+        self.nft.delete_element(self._block_set(ip), ip)
 
     def add_ratelimit(self, rule: dict) -> None:
         new = copy.deepcopy(self.cfg)
@@ -113,7 +117,9 @@ class Daemon:
 
     # ---------------- firewall ----------------
     def render(self) -> str:
-        return ruleset.render(self.cfg, self.engine.active_blocks(), self.intel)
+        sh = getattr(self, "shield", None)
+        return ruleset.render(self.cfg, self.engine.active_blocks(), self.intel,
+                              {"attack": bool(sh and sh.attack), "wan_nets": ddos.wan_networks(self.cfg)})
 
     def apply_boot(self) -> None:
         try:
@@ -263,6 +269,11 @@ class Daemon:
                 c["wifi"]["passphrase"] = "********" if c["wifi"]["passphrase"] else ""
                 c["mobile"]["key"] = c["mobile"]["token_hash"] = "(hidden)"
                 return {"config": c}
+            if cmd == "ddos_status":
+                st = self.shield.status()
+                _, srcs, _ = self.last_interval
+                st["top_sources"] = [[ip, n] for ip, n in srcs.most_common(10)]
+                return st
             if cmd == "mobile_status":
                 return self.mobile.status()
             if cmd == "mobile_pair":
@@ -407,7 +418,28 @@ class Daemon:
         for f in new_findings:
             self.engine.ingest(f, now)
         self.engine.tick(now)
+        self._shield_tick(now)
         return feats, srcs
+
+    def _shield_tick(self, now: float, counters=None) -> None:
+        change = self.shield.update(now, counters)
+        if not change:
+            return
+        dd = self.cfg["ddos"]
+        if change == "attack":
+            self.engine.subnet_after = max(2, dd["subnet_block_after"] // 2)
+            self.audit.write("ddos_attack", drop_pps=round(sum(self.shield.rates.values())),
+                             kind=self.shield.top_kind(), factor=dd["attack_factor"])
+            log.warning("under attack: tightening per-source limits by %sx", dd["attack_factor"])
+        else:
+            self.engine.subnet_after = dd["subnet_block_after"] if dd["enabled"] else 0
+            self.audit.write("ddos_calm", minutes=round((now - self.shield.attack_since) / 60),
+                             peak_pps=round(self.shield.peak))
+            log.warning("attack over: limits back to normal")
+        try:
+            self.commit.apply_now(self.render())
+        except NftError as ex:
+            log.error("could not change shield limits: %s", ex)
 
     def _save_state(self):
         data = {"engine": self.engine.to_state(), "baseline": self.baseline.to_dict()}
@@ -428,11 +460,11 @@ class Daemon:
     def run(self, gui: bool = True, gui_http_port: int | None = None, until_empty: bool = False):
         self.first_boot()
         self._load_state()
+        self.apply_boot()       # first: loading the ruleset loads nf_conntrack, which tuning adjusts
         if self.cfg["tuning"]["enabled"]:
             acts = tuning.plan(self.inv, self.cfg, None if self.dry_run else tuning.ring_max)
             for a, res in tuning.apply(acts, self.dry_run):
                 log.info("tuning %s %s: %s (%s)", a.kind, a.target, res, a.why)
-        self.apply_boot()
         if self.inv.unsupported_nics:
             log.warning("network cards without a driver: %s", self.inv.unsupported_nics)
 
