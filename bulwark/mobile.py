@@ -181,6 +181,9 @@ def snapshot(daemon, compact_to: int | None = MAX_PLAINTEXT) -> dict:
                     "summary": st["analyst"]["summary"][:400]},
         "rate": {k: round(v, 1) for k, v in feats.items() if k in ("new_conns", "drops", "unique_srcs")},
         "blocks": blocks[:25], "pending": pending[:10], "findings": findings[:20],
+        "geo": daemon.geo.top(86400, now) if getattr(daemon, "geo", None) else [],
+        "ddos": ({"attack": daemon.shield.attack, "pps": round(sum(daemon.shield.rates.values())),
+                  "since": round(daemon.shield.attack_since)} if getattr(daemon, "shield", None) else {}),
     }
     if compact_to:
         # Drop the least important detail until it fits one relay message.

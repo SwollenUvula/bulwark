@@ -63,3 +63,24 @@ pre { white-space: pre-wrap; font-size: .82rem; background: var(--bg); padding: 
 .spark-area{fill:var(--accent);opacity:.12}
 .card.attack{border-color:var(--bad);box-shadow:0 0 0 2px color-mix(in srgb,var(--bad) 25%,transparent)}
 .card.attack .spark-line{stroke:var(--bad)}.card.attack .spark-area{fill:var(--bad)}
+.seg{gap:.3rem}.seg>*{flex:0 0 auto}
+.mapcard{padding:.6rem}.mapwrap{position:relative}
+.worldmap{width:100%;height:auto;display:block}
+.worldmap .land{fill:var(--line);stroke:var(--card);stroke-width:.5}
+.worldmap .land.hot{fill:color-mix(in srgb,var(--bad) calc(var(--lvl)*100%),var(--line))}
+.worldmap .land:hover{stroke:var(--ink);stroke-width:1}
+.worldmap .dot{fill:var(--warn);fill-opacity:.55;stroke:var(--warn);stroke-width:1}
+.worldmap .dot.blocked{fill:var(--bad);stroke:var(--bad)}
+.worldmap .pulse{fill:none;stroke:var(--bad);stroke-width:2;transform-box:fill-box;transform-origin:center;animation:pulse 2.4s ease-out infinite}
+.worldmap .pulse.hits{stroke:var(--warn)}
+@keyframes pulse{0%{transform:scale(.4);opacity:1}100%{transform:scale(5);opacity:0}}
+@media (prefers-reduced-motion:reduce){.worldmap .pulse{animation:none;opacity:.6}}
+.maptip{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem .7rem;font-size:.85rem;box-shadow:0 4px 18px #0003;pointer-events:none;max-width:260px;z-index:3}
+.maptip div{margin-top:.15rem}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85em}
+.legend{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;font-size:.82rem;margin-top:.4rem}
+.sw{display:inline-block;width:14px;height:10px;border-radius:2px;margin-left:.5rem}
+.sw.lo{background:color-mix(in srgb,var(--bad) 25%,var(--line))}.sw.hi{background:var(--bad)}
+.sw.dotb{border-radius:50%;width:10px;background:var(--bad);opacity:.7}.sw.ring{border-radius:50%;width:10px;border:2px solid var(--bad)}
+.barcell{display:flex;align-items:center;gap:.5rem}.bar{display:inline-block;height:8px;border-radius:4px;background:var(--bad);opacity:.75;max-width:120px}
+.small{font-size:.82rem}

@@ -236,6 +236,14 @@ class MainActivity : Activity() {
             else -> "Watching only (not blocking)" to cWarn
         }
         root.addView(pill(modeText, modeColor).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12) })
+        s.optJSONObject("ddos")?.takeIf { it.optBoolean("attack") }?.let { d ->
+            root.addView(card(text("Under attack", 17f, cBad, bold = true),
+                text((if (d.optInt("pps") > 0) "The DDoS shield is dropping about %,d packets/s and has tightened its limits. ".format(d.optInt("pps"))
+                    else "The flood has quietened. Limits stay tight until it has been calm for a few minutes. ") +
+                    "Started ${ago(d.optLong("since"))}. Your own devices are not limited.", 14f, cText)).apply {
+                background = round((cBad and 0x00FFFFFF) or 0x1F000000, 14f)
+            })
+        }
 
         // numbers
         val rate = s.optJSONObject("rate") ?: JSONObject()
@@ -268,6 +276,20 @@ class MainActivity : Activity() {
         }
 
         renderAlerts()
+
+        // where attacks come from (last 24 h): [[country code, blocked attempts, blocked addresses], ...]
+        val geo = s.optJSONArray("geo") ?: JSONArray()
+        if (geo.length() > 0) {
+            val rows = (0 until geo.length()).map { geo.getJSONArray(it) }.map { g ->
+                val cc = g.optString(0)
+                val name = java.util.Locale("", cc).getDisplayCountry(java.util.Locale.ENGLISH).ifEmpty { cc }
+                val blocked = g.optInt(2)
+                row("${flag(cc)}  $name", "%,d blocked attempts".format(g.optInt(1)) +
+                    if (blocked > 0) " · $blocked address${if (blocked == 1) "" else "es"} blocked" else "")
+            }
+            root.addView(card(text("Where attacks come from (24 h)", 13f, cMuted, bold = true), *rows.toTypedArray(),
+                text("See the world map in the web dashboard.", 13f, cMuted)))
+        }
 
         // findings
         val findings = s.optJSONArray("findings") ?: JSONArray()
@@ -399,6 +421,8 @@ class MainActivity : Activity() {
     }
 
     private fun num(d: Double) = if (d.isNaN()) "–" else if (d >= 100) "%,d".format(d.toLong()) else if (d == Math.floor(d)) d.toLong().toString() else "%.1f".format(d)
+    private fun flag(cc: String) = if (cc.length == 2 && cc.all { it in 'A'..'Z' })
+        String(Character.toChars(0x1F1E6 + (cc[0] - 'A'))) + String(Character.toChars(0x1F1E6 + (cc[1] - 'A'))) else ""
     private fun pct(c: Double) = "${(c * 100).toInt()}%"
     private fun ago(ts: Long): String {
         val s = maxOf(0, System.currentTimeMillis() / 1000 - ts)

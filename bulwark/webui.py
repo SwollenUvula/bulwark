@@ -28,11 +28,11 @@ STATIC = Path(__file__).parent / "static"
 TLS_DIR = Path("/etc/bulwark/tls")
 SESSION_TTL = 8 * 3600
 PBKDF2_ITERS = 600_000
-READ_CMDS = {"status", "ddos_status", "mobile_status", "disks", "leases", "hardware", "findings", "proposals", "blocks", "audit", "get_config", "ruleset"}
+READ_CMDS = {"status", "ddos_status", "geo_map", "mobile_status", "disks", "leases", "hardware", "findings", "proposals", "blocks", "audit", "get_config", "ruleset"}
 WRITE_CMDS = {"approve", "reject", "block", "unblock", "set_mode", "save_config", "confirm",
               "refresh_intel", "persist", "install", "mobile_pair", "mobile_unpair"}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
-         ".svg": "image/svg+xml"}
+         ".svg": "image/svg+xml", ".json": "application/json"}
 
 
 def hash_password(pw: str, salt: bytes | None = None) -> str:
@@ -162,7 +162,9 @@ def make_handler(daemon, sessions: Sessions, secure: bool):
                 return self._json(200, {"csrf": csrf})
             if cmd not in READ_CMDS:
                 return self._json(404, {"error": "unknown"})
-            self._json(200, daemon.api(cmd))
+            from urllib.parse import parse_qs
+            q = {k: v[0][:64] for k, v in parse_qs(self.path.partition("?")[2]).items()}
+            self._json(200, daemon.api(cmd, q or None))
 
         def _mobile_snapshot(self):
             from . import mobile

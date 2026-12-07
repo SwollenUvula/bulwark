@@ -39,6 +39,14 @@ on your network and adapts as new traffic and new threats appear.
 That's it. Your settings live on the USB stick. To install permanently, open
 **Hardware → Install to disk** in the GUI, or run `bulwark-install`.
 
+## DDoS shield and attack map
+
+Kernel-level flood protection: anti-spoofing, per-source limits and an automatic "under
+attack" mode that tightens limits and alerts your phone. A live **world map** shows where
+attacks come from, with country lookups done on the box. See [docs/DDOS.md](docs/DDOS.md).
+
+![Attack map](docs/screenshots/attack-map.png)
+
 ## Phone app
 
 Watch Bulwark from your Android phone, anywhere, with **no port forwarding or VPN**: instant

@@ -23,7 +23,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from . import accel, config, ddos, hardware, mobile, netconfig, ruleset, threatintel, tuning
+from . import accel, config, ddos, geoip, hardware, mobile, netconfig, ruleset, threatintel, tuning
 from .detectors import (BruteForceDetector, FeatureAggregator, Finding, FloodDetector,
                         IntelHitDetector, PortScanDetector, SeasonalBaseline)
 from .engine import Audit, Engine
@@ -80,6 +80,7 @@ class Daemon:
         self.setup_code = None
         self.live_usb = is_live_usb()
         self.last_interval = ({}, Counter(), Counter())
+        self.geo = geoip.GeoTracker()
         self._build()
         self.shield = ddos.Shield(self)
 
@@ -91,7 +92,14 @@ class Daemon:
         self.gpu = accel.GpuScorer(self.cfg)
         self.analyst = accel.LlmAnalyst(self.cfg)
         self.mobile = mobile.MobileRelay(self)
-        self.audit.listeners = [self.mobile.on_audit]
+        self.audit.listeners = [self.mobile.on_audit, self._geo_on_audit]
+
+    def _geo_on_audit(self, rec: dict) -> None:
+        ev = rec.get("event")
+        if ev == "block" and rec.get("ip"):
+            self.geo.record(rec["ip"].split("/")[0], "blocks", rec.get("ts", time.time()))
+        elif ev == "finding" and rec.get("src"):
+            self.geo.record(rec["src"], "findings", rec.get("ts", time.time()))
 
     # ---------------- Actuator (called by the engine) ----------------
     @staticmethod
@@ -269,6 +277,14 @@ class Daemon:
                 c["wifi"]["passphrase"] = "********" if c["wifi"]["passphrase"] else ""
                 c["mobile"]["key"] = c["mobile"]["token_hash"] = "(hidden)"
                 return {"config": c}
+            if cmd == "geo_map":
+                windows = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
+                w = (args or {}).get("window", "24h")
+                w = w if w in windows else "24h"
+                res = self.geo.summary(windows[w], time.time())
+                res.update(window=w, ready=self.geo.db.ready, enabled=self.cfg["geo"]["enabled"],
+                           db_date=self.geo.db.date, error=self.geo.error, attribution=geoip.ATTRIBUTION)
+                return res
             if cmd == "ddos_status":
                 st = self.shield.status()
                 _, srcs, _ = self.last_interval
@@ -367,6 +383,29 @@ class Daemon:
             except NftError as ex:
                 log.error("loading threat intel failed: %s", ex)
 
+    def _geo_path(self) -> Path:
+        return self.state_dir / "geo" / "dbip-country.csv.gz"
+
+    def _refresh_geo(self, force: bool = False):
+        """Load the country database from disk, downloading it when missing or stale."""
+        g = self.cfg["geo"]
+        if not g["enabled"]:
+            return
+        path = self._geo_path()
+        stale = not path.exists() or time.time() - path.stat().st_mtime > config.parse_duration(g["refresh"])
+        try:
+            if (stale or force) and not self.dry_run:
+                geoip.download(g["source"], path)
+            if path.exists():
+                db = geoip.load(path)
+                self.geo.db = db
+                self.geo.ip_cc.clear()
+                self.geo.error = ""
+                log.info("geo database %s loaded (%d ranges)", db.date, len(db.v4_cc) + len(db.v6_cc))
+        except Exception as ex:
+            self.geo.error = str(ex)[:200]
+            log.warning("attack map unavailable: %s", ex)
+
     def _analyst_run(self, summary: dict):
         actions = self.analyst.analyse(summary)
         with self.lock:
@@ -442,7 +481,7 @@ class Daemon:
             log.error("could not change shield limits: %s", ex)
 
     def _save_state(self):
-        data = {"engine": self.engine.to_state(), "baseline": self.baseline.to_dict()}
+        data = {"engine": self.engine.to_state(), "baseline": self.baseline.to_dict(), "geo": self.geo.to_state()}
         p = self.state_dir / "state.json"
         p.with_suffix(".tmp").write_text(json.dumps(data))
         p.with_suffix(".tmp").replace(p)
@@ -454,6 +493,7 @@ class Daemon:
                 data = json.loads(p.read_text())
                 self.engine.load_state(data.get("engine", {}))
                 self.baseline.load(data.get("baseline", {}))
+                self.geo.load_state(data.get("geo", {}))
             except (ValueError, OSError) as e:
                 log.warning("state not loaded: %s", e)
 
@@ -484,6 +524,8 @@ class Daemon:
         analyst_every = config.parse_duration(self.cfg["analyst"]["interval"])
         next_tick = time.time() + interval
         next_intel = time.time() + (5 if not self.dry_run else 1e12)
+        threading.Thread(target=self._refresh_geo, daemon=True).start()
+        next_geo = time.time() + 86400
         next_analyst = time.time() + analyst_every
         next_save = time.time() + 3600
         buf = []
@@ -496,6 +538,8 @@ class Daemon:
                             if f := d.feed(ev):
                                 self.engine.ingest(f, ev.ts)
                     self.agg.feed(ev)
+                    if ev.kind in ("drop", "fwd_drop"):
+                        self.geo.record(ev.src, "hits", ev.ts)
                     buf.append(ev)
                     if len(buf) > 100_000:
                         buf = buf[-50_000:]
@@ -515,6 +559,9 @@ class Daemon:
             if now >= next_intel:
                 threading.Thread(target=self._refresh_intel, daemon=True).start()
                 next_intel = now + intel_every
+            if now >= next_geo:
+                threading.Thread(target=self._refresh_geo, daemon=True).start()   # re-downloads when stale
+                next_geo = now + 86400
             if now >= next_analyst and self.analyst.enabled:
                 f, s_, p_ = self.last_interval
                 summary = self.analyst.build_summary(f, s_, list(self.engine.findings), p_)

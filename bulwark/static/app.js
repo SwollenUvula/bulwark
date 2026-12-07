@@ -61,7 +61,7 @@ function show(tab) {
   const fn = TABS[tab];
   const run = () => fn().catch((e) => { if (e.message !== "login required") app().replaceChildren(card("Error", e.message)); });
   run();
-  if (["dash", "security", "devices"].includes(tab)) window._refresh = setInterval(run, 10000);
+  if (["dash", "security", "devices", "map"].includes(tab)) window._refresh = setInterval(run, 10000);
 }
 
 // ---------------- login ----------------
@@ -312,6 +312,11 @@ const TABS = {
           el("li", {}, "Press the button below, then scan the QR code with the app.")),
         ...status, el("p", {}, pairBtn), out));
   },
+  async map() {
+    const [world, g] = await Promise.all([loadWorld(), api("geo_map?window=" + (window._mapWin || "24h"))]);
+    app().replaceChildren(attackMap(world, g));
+  },
+
   async log() {
     const { audit } = await api("audit");
     app().replaceChildren(el("h2", {}, "Activity log"), card(null, table(["When", "Event", "Details"], audit.map((a) => {
@@ -351,12 +356,14 @@ function showQR(box, uri) {
 }
 
 const fmt = (n) => Math.round(n).toLocaleString();
+const plural = (n, one, many = one + "s") => `${fmt(n)} ${n === 1 ? one : many}`;
 
 function sparkline(points, w = 520, h = 70) {
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.setAttribute("class", "spark");
   svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Packets dropped per second, recent history");
+  svg.setAttribute("preserveAspectRatio", "none");
   if (points.length < 2) return svg;
   const max = Math.max(1, ...points.map((p) => p[1]));
   const xy = points.map((p, i) => [(i / (points.length - 1)) * w, h - 4 - (p[1] / max) * (h - 8)]);
@@ -391,6 +398,98 @@ function ddosCard(d) {
       " Your own network and management devices are never limited."),
     d.top_sources?.length ? el("details", {}, el("summary", {}, "Busiest sources in the last few seconds"),
       table(["Address", "Events"], d.top_sources.map(([ip, n]) => el("tr", {}, el("td", {}, ip), el("td", {}, fmt(n)))))) : null);
+}
+
+let WORLD = null;
+async function loadWorld() {
+  if (!WORLD) WORLD = await (await fetch("/world.json", { credentials: "same-origin" })).json();
+  return WORLD;
+}
+const flag = (cc) => /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "";
+const countryName = (() => {
+  let dn = null;
+  try { dn = new Intl.DisplayNames(["en"], { type: "region" }); } catch (e) { /* old browser */ }
+  return (cc, fallback) => fallback || (dn ? dn.of(cc) : cc);
+})();
+
+function attackMap(world, g) {
+  const NS = "http://www.w3.org/2000/svg";
+  const mk = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const C = g.countries || {};
+  const score = (r) => r.hits + 20 * r.blocks + 5 * r.findings;
+  const max = Math.max(1, ...Object.values(C).map(score));
+  const level = (r) => Math.sqrt(score(r) / max);                       // 0..1; sqrt keeps big and small sources apart
+  const byCC = Object.fromEntries(world.countries.map((c) => [c.cc, c]));
+  const tip = el("div", { class: "maptip", hidden: true });
+
+  const svg = mk("svg", { viewBox: `0 0 ${world.w} ${world.h}`, class: "worldmap", role: "img",
+    "aria-label": "World map of where blocked traffic and attacks came from" });
+  const land = mk("g", {}), dots = mk("g", {}), pulses = mk("g", {});
+  for (const c of world.countries) {
+    const r = C[c.cc];
+    const p = mk("path", { d: c.d, class: "land" + (r ? " hot" : "") });
+    if (r) p.style.setProperty("--lvl", (0.18 + 0.82 * level(r)).toFixed(3));
+    p.addEventListener("mousemove", (e) => showTip(e, c, r));
+    p.addEventListener("mouseleave", () => (tip.hidden = true));
+    land.append(p);
+  }
+  for (const [cc, r] of Object.entries(C)) {
+    const c = byCC[cc]; if (!c) continue;
+    const rad = 2.5 + 11 * Math.sqrt(score(r) / max);
+    const dot = mk("circle", { cx: c.x, cy: c.y, r: rad.toFixed(1), class: "dot" + (r.blocks ? " blocked" : "") });
+    dot.addEventListener("mousemove", (e) => showTip(e, c, r));
+    dot.addEventListener("mouseleave", () => (tip.hidden = true));
+    dots.append(dot);
+  }
+  const nowS = Date.now() / 1000;
+  for (const ev of (g.recent || []).filter((e) => nowS - e.ts < 30)) {
+    const c = byCC[ev.cc]; if (!c) continue;
+    const ring = mk("circle", { cx: c.x, cy: c.y, r: 4, class: "pulse " + ev.kind });
+    ring.style.animationDelay = `${(Math.random() * 1.5).toFixed(2)}s`;
+    pulses.append(ring);
+  }
+  svg.append(land, dots, pulses);
+
+  function showTip(e, c, r) {
+    const box = svg.getBoundingClientRect();
+    tip.replaceChildren(el("b", {}, `${flag(c.cc)} ${countryName(c.cc, c.name)}`),
+      r ? el("div", {}, `${plural(r.hits, "blocked attempt")} · ${plural(r.blocks, "address", "addresses")} blocked · ${plural(r.findings, "detection")}`)
+        : el("div", { class: "muted" }, "Nothing from here in this period"),
+      ...(r?.ips || []).map(([ip, n]) => el("div", { class: "mono" }, `${ip}  ×${fmt(n)}`)));
+    tip.style.left = `${Math.min(e.clientX - box.left + 14, box.width - 260)}px`;
+    tip.style.top = `${e.clientY - box.top + 14}px`;
+    tip.hidden = false;
+  }
+
+  const ranked = Object.entries(C).sort((a, b) => b[1].hits - a[1].hits || score(b[1]) - score(a[1]));
+  const maxHits = Math.max(1, ...ranked.map(([, r]) => r.hits));
+  const win = g.window;
+  const winBtn = (w, label) => el("button", { class: "small" + (w === win ? "" : " ghost"),
+    onclick: () => { window._mapWin = w; TABS.map(); } }, label);
+  const totals = ranked.reduce((t, [, r]) => [t[0] + r.hits, t[1] + r.blocks, t[2] + r.findings], [0, 0, 0]);
+  const status = !g.enabled ? "The attack map is turned off ([geo] enabled = false)." :
+    g.error && !g.ready ? `Map data couldn't be loaded: ${g.error}` :
+    !g.ready ? "Downloading the country database (about 4 MB, once a month)…" : null;
+
+  return el("div", {},
+    el("div", { class: "row spread" }, el("h2", {}, "Where attacks come from"),
+      el("div", { class: "row seg" }, winBtn("1h", "Last hour"), winBtn("24h", "24 hours"), winBtn("7d", "7 days"))),
+    status ? el("div", { class: "card" }, el("p", {}, status)) : null,
+    el("div", { class: "grid tight" },
+      stat(fmt(totals[0]), "blocked connection attempts"), stat(fmt(totals[1]), "addresses blocked"),
+      stat(fmt(ranked.length), "countries")),
+    el("div", { class: "card mapcard" }, el("div", { class: "mapwrap" }, svg, tip),
+      el("div", { class: "legend muted" }, el("span", { class: "sw lo" }), "fewer", el("span", { class: "sw hi" }), "more attacks",
+        el("span", { class: "sw dotb" }), "addresses blocked", el("span", { class: "sw ring" }), "in the last 30 s")),
+    card("Top countries", table(["", "Country", "Blocked attempts", "Blocked addresses", "Detections", "Busiest address"],
+      ranked.slice(0, 15).map(([cc, r]) => el("tr", {}, el("td", {}, flag(cc)), el("td", {}, countryName(cc, byCC[cc]?.name)),
+        el("td", {}, el("div", { class: "barcell" }, (() => { const b = el("span", { class: "bar" }); b.style.width = `${Math.max(2, 100 * r.hits / maxHits).toFixed(0)}%`; return b; })(), fmt(r.hits))),
+        el("td", {}, fmt(r.blocks)), el("td", {}, fmt(r.findings)), el("td", { class: "mono" }, r.ips[0]?.[0] || "—"))),
+      "No attacks from the internet in this period.")),
+    el("p", { class: "muted small" },
+      "Locations are approximate and show where the attacking machine is, which is often a hijacked computer, server or VPN, not the person behind it. " +
+      "Floods with faked source addresses are dropped by the DDoS shield and not plotted, because their origin is unknowable. " +
+      "Country lookups happen on this box; no address is sent anywhere. " + g.attribution + ". Map: Natural Earth."));
 }
 
 function stat(v, k) { return el("div", { class: "card stat" }, el("div", { class: "v" }, v), el("div", { class: "k" }, k)); }
